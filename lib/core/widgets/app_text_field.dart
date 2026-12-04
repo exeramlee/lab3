@@ -16,6 +16,9 @@ class AppTextField extends StatefulWidget {
   final TextInputType? keyboardType;
   final TextInputAction? textInputAction;
   final ValueChanged<String>? onChanged;
+  final ValueChanged<String>? onFieldSubmitted;
+  final FormFieldValidator<String>? validator;
+  final Iterable<String>? autofillHints;
 
   const AppTextField({
     super.key,
@@ -30,6 +33,9 @@ class AppTextField extends StatefulWidget {
     this.keyboardType,
     this.textInputAction = TextInputAction.next,
     this.onChanged,
+    this.onFieldSubmitted,
+    this.validator,
+    this.autofillHints,
   });
 
   @override
@@ -68,6 +74,9 @@ class _AppTextFieldState extends State<AppTextField> {
           ? TextInputAction.newline
           : widget.textInputAction,
       onChanged: widget.onChanged,
+      onFieldSubmitted: widget.onFieldSubmitted,
+      validator: widget.validator,
+      autofillHints: widget.autofillHints,
       style: TextStyle(fontSize: 16, color: textColor),
       decoration: InputDecoration(
         labelText: widget.label,

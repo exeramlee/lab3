@@ -1,69 +1,40 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../core/data/mock_data.dart';
+import '../../blocs/purchases/purchases_bloc.dart';
 import '../../core/models/purchase.dart';
+import '../../core/navigation/app_routes.dart';
+import '../../core/navigation/push_screen.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/widgets/widgets.dart';
 import 'add_purchase_screen.dart';
 import 'purchase_details_screen.dart';
 
-enum _PurchaseFilter { all, active, expiring, expired }
-
-/// Список покупок із пошуком і фільтрами (ФВ-5).
-/// Пошук і фільтр працюють лише над локальним (hardcoded) списком.
-class PurchasesScreen extends StatefulWidget {
+/// Список покупок із пошуком, фільтрами та сортуванням (ФВ-5).
+/// Екран нічого не обчислює сам: події йдуть у PurchasesBloc, а список
+/// будується зі стану [PurchasesState.visible].
+class PurchasesScreen extends StatelessWidget {
   const PurchasesScreen({super.key});
 
-  @override
-  State<PurchasesScreen> createState() => _PurchasesScreenState();
-}
-
-class _PurchasesScreenState extends State<PurchasesScreen> {
-  static const Map<_PurchaseFilter, String> _filterLabels = {
-    _PurchaseFilter.all: 'Усі',
-    _PurchaseFilter.active: 'Діють',
-    _PurchaseFilter.expiring: 'Спливають',
-    _PurchaseFilter.expired: 'Закінчились',
-  };
-
-  _PurchaseFilter _filter = _PurchaseFilter.all;
-  String _query = '';
-
-  List<Purchase> get _visiblePurchases {
-    final query = _query.toLowerCase();
-    return MockData.purchases.where((purchase) {
-      final matchesFilter = switch (_filter) {
-        _PurchaseFilter.all => true,
-        _PurchaseFilter.active => purchase.status == WarrantyStatus.active,
-        _PurchaseFilter.expiring => purchase.status == WarrantyStatus.expiring,
-        _PurchaseFilter.expired => purchase.status == WarrantyStatus.expired,
-      };
-      final matchesQuery = query.isEmpty ||
-          purchase.name.toLowerCase().contains(query) ||
-          purchase.store.toLowerCase().contains(query);
-      return matchesFilter && matchesQuery;
-    }).toList();
-  }
-
-  void _openAddPurchase() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (context) => const AddPurchaseScreen()),
+  void _openAddPurchase(BuildContext context) {
+    pushScreen<void>(
+      context,
+      name: AppRoutes.addPurchase,
+      builder: (context) => const AddPurchaseScreen(),
     );
   }
 
-  void _openDetails(Purchase purchase) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (context) => PurchaseDetailsScreen(purchase: purchase),
-      ),
+  void _openDetails(BuildContext context, Purchase purchase) {
+    pushScreen<void>(
+      context,
+      name: AppRoutes.purchaseDetails,
+      builder: (context) => PurchaseDetailsScreen(purchaseId: purchase.id),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final purchases = _visiblePurchases;
-
     return Scaffold(
       body: SafeArea(
         bottom: false,
@@ -75,49 +46,104 @@ class _PurchasesScreenState extends State<PurchasesScreen> {
               padding: const EdgeInsets.symmetric(
                 horizontal: AppSpacing.medium,
               ),
-              child: _buildSearchField(),
+              child: _buildSearchField(context),
             ),
             const SizedBox(height: AppSpacing.medium),
-            _buildFilters(),
+            const _FilterBar(),
             const SizedBox(height: AppSpacing.xSmall),
-            Expanded(
-              child: purchases.isEmpty
-                  ? const Center(
-                      child: Text(
-                        'Нічого не знайдено',
-                        style: TextStyle(color: AppColors.onSurfaceVariant),
-                      ),
-                    )
-                  : ListView.builder(
-                      padding: const EdgeInsets.only(bottom: 88),
-                      itemCount: purchases.length,
-                      itemBuilder: (context, index) {
-                        final purchase = purchases[index];
-                        return PurchaseListTile(
-                          title: purchase.name,
-                          subtitle: '${purchase.store} · '
-                              '${purchase.purchaseDate} · ${purchase.price}',
-                          trailing: purchase.status.label,
-                          trailingColor: purchase.status.color,
-                          onTap: () => _openDetails(purchase),
-                        );
-                      },
-                    ),
-            ),
+            Expanded(child: _buildList(context)),
           ],
         ),
       ),
       floatingActionButton: FloatingActionButton(
         tooltip: 'Додати покупку',
-        onPressed: _openAddPurchase,
+        onPressed: () => _openAddPurchase(context),
         child: const Icon(Icons.add),
       ),
     );
   }
 
-  Widget _buildSearchField() {
+  Widget _buildList(BuildContext context) {
+    return BlocBuilder<PurchasesBloc, PurchasesState>(
+      builder: (context, state) {
+        switch (state.status) {
+          case PurchasesStatus.initial:
+          case PurchasesStatus.loading:
+            return const Center(child: CircularProgressIndicator());
+          case PurchasesStatus.failure:
+            return Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    state.error ?? 'Помилка завантаження',
+                    style: const TextStyle(color: AppColors.onSurfaceVariant),
+                  ),
+                  TextButton(
+                    onPressed: () => context.read<PurchasesBloc>().add(
+                      const PurchasesStarted(),
+                    ),
+                    child: const Text('Повторити'),
+                  ),
+                ],
+              ),
+            );
+          case PurchasesStatus.loaded:
+            final purchases = state.visible;
+            // CustomScrollView + SliverList: ліниве створення елементів.
+            // Потягніть список вниз, щоб оновити його зі сховища.
+            return RefreshIndicator(
+              onRefresh: () async {
+                final bloc = context.read<PurchasesBloc>()
+                  ..add(const PurchasesStarted());
+                await bloc.stream.firstWhere(
+                  (s) => s.status != PurchasesStatus.loading,
+                );
+              },
+              child: CustomScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  if (purchases.isEmpty)
+                    const SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: Center(
+                        child: Text(
+                          'Нічого не знайдено',
+                          style: TextStyle(color: AppColors.onSurfaceVariant),
+                        ),
+                      ),
+                    )
+                  else
+                    SliverPadding(
+                      padding: const EdgeInsets.only(bottom: 88),
+                      sliver: SliverList.builder(
+                        itemCount: purchases.length,
+                        itemBuilder: (context, index) {
+                          final purchase = purchases[index];
+                          return PurchaseListTile(
+                            title: purchase.name,
+                            subtitle:
+                                '${purchase.store} · '
+                                '${purchase.purchaseDate} · ${purchase.price}',
+                            trailing: purchase.status.label,
+                            trailingColor: purchase.status.color,
+                            onTap: () => _openDetails(context, purchase),
+                          );
+                        },
+                      ),
+                    ),
+                ],
+              ),
+            );
+        }
+      },
+    );
+  }
+
+  Widget _buildSearchField(BuildContext context) {
     return TextField(
-      onChanged: (value) => setState(() => _query = value.trim()),
+      onChanged: (value) =>
+          context.read<PurchasesBloc>().add(PurchasesQueryChanged(value)),
       textInputAction: TextInputAction.search,
       style: const TextStyle(fontSize: 16, color: AppColors.onSurface),
       decoration: InputDecoration(
@@ -141,37 +167,69 @@ class _PurchasesScreenState extends State<PurchasesScreen> {
     borderRadius: BorderRadius.circular(28),
     borderSide: BorderSide.none,
   );
+}
 
-  Widget _buildFilters() {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.medium),
-      child: Row(
-        children: [
-          for (final entry in _filterLabels.entries) ...[
-            ChoiceChip(
-              label: Text(entry.value),
-              selected: _filter == entry.key,
-              showCheckmark: false,
-              selectedColor: AppColors.secondaryContainer,
-              backgroundColor: AppColors.surface,
-              side: BorderSide(
-                color: _filter == entry.key
-                    ? Colors.transparent
-                    : AppColors.outlineVariant,
+/// Чіпи фільтра та меню сортування. Вибір зберігається в SharedPreferences
+/// (через PurchasesBloc) і відновлюється після перезапуску.
+class _FilterBar extends StatelessWidget {
+  const _FilterBar();
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocBuilder<PurchasesBloc, PurchasesState>(
+      buildWhen: (previous, current) =>
+          previous.filter != current.filter || previous.sort != current.sort,
+      builder: (context, state) {
+        return Row(
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.only(left: AppSpacing.medium),
+                child: Row(
+                  children: [
+                    for (final filter in PurchaseFilter.values) ...[
+                      ChoiceChip(
+                        label: Text(filter.label),
+                        selected: state.filter == filter,
+                        showCheckmark: false,
+                        selectedColor: AppColors.secondaryContainer,
+                        backgroundColor: AppColors.surface,
+                        side: BorderSide(
+                          color: state.filter == filter
+                              ? Colors.transparent
+                              : AppColors.outlineVariant,
+                        ),
+                        labelStyle: TextStyle(
+                          fontWeight: FontWeight.w500,
+                          color: state.filter == filter
+                              ? AppColors.onSecondaryContainer
+                              : AppColors.onSurfaceVariant,
+                        ),
+                        onSelected: (_) => context.read<PurchasesBloc>().add(
+                          PurchasesFilterChanged(filter),
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.small),
+                    ],
+                  ],
+                ),
               ),
-              labelStyle: TextStyle(
-                fontWeight: FontWeight.w500,
-                color: _filter == entry.key
-                    ? AppColors.onSecondaryContainer
-                    : AppColors.onSurfaceVariant,
-              ),
-              onSelected: (_) => setState(() => _filter = entry.key),
             ),
-            const SizedBox(width: AppSpacing.small),
+            PopupMenuButton<PurchaseSort>(
+              tooltip: 'Сортування',
+              icon: const Icon(Icons.sort, color: AppColors.onSurfaceVariant),
+              initialValue: state.sort,
+              onSelected: (sort) =>
+                  context.read<PurchasesBloc>().add(PurchasesSortChanged(sort)),
+              itemBuilder: (context) => [
+                for (final sort in PurchaseSort.values)
+                  PopupMenuItem(value: sort, child: Text(sort.label)),
+              ],
+            ),
           ],
-        ],
-      ),
+        );
+      },
     );
   }
 }

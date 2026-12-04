@@ -1,0 +1,7 @@
+# dev
+flutter run --flavor dev --dart-define-from-file=config/dev.json
+# prod
+flutter run --flavor prod --dart-define-from-file=config/prod.json
+# збирання APK
+flutter build apk --release --flavor dev  --dart-define-from-file=config/dev.json
+flutter build apk --release --flavor prod --dart-define-from-file=config/prod.json

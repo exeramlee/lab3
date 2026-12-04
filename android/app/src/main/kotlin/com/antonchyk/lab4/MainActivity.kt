@@ -1,4 +1,4 @@
-package com.antonchyk.lab3
+package com.antonchyk.lab4
 
 import io.flutter.embedding.android.FlutterActivity
 

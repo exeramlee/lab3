@@ -1,0 +1,100 @@
+# ЛР № 6: пояснення для захисту
+Файл побудовано за порядком завдань: що зроблено, що нового в коді, які контрольні питання сюди належать і що викладач може попросити показати. Номери рядків відповідають поточному коду в папці lab6.
+# 0. Що відкрити перед захистом
+@bullet VS Code: File → Open Folder → D:\KPP_MAIN\lab6 (саме lab6).
+@bullet Емулятор Pixel 6 і команда **flutter run** (потрібен інтернет). Тестовий акаунт лежить у tools/test_account.txt.
+@bullet Консоль Firebase (проєкт garantiya-lab4): Firestore Database → Data і Rules. Консоль Supabase (проєкт garantiya-lab6): Storage → Files і Policies.
+@bullet Звіт Антончик_Лаб6_КПП.docx і файл Контрольні_питання_ЛР6.docx.
+# 1. Що розказати на початку (хвилина)
+«У шостій лабораторній я продовжив застосунок "Гарантія" з п’ятої. Раніше покупки лежали в SharedPreferences на телефоні, тепер вони у хмарі в Cloud Firestore і прив’язані до акаунта, тому доступні з будь-якого пристрою. Фото чеків завантажуються у хмарне сховище Supabase Storage, а посилання на них зберігаються в документах Firestore. Усе це підключено через репозиторії за інтерфейсами, а створення й редагування покупки виконують окремі BLoC: CreatePurchaseBloc і UpdatePurchaseBloc. Також я довів до кінця дві вимоги з ЛР 2: власне фото профілю та локальні нагадування за 30 днів до кінця гарантії».
+# 2. Що змінилось порівняно з ЛР 5
+@bullet Було: PrefsPurchaseRepository зберігав JSON у SharedPreferences. Стало: FirestorePurchaseRepository працює з колекцією у хмарі, а PrefsPurchaseRepository видалено.
+@bullet Було: PurchasesBloc сам додавав, редагував і видаляв покупки. Стало: додавання й редагування винесено в CreatePurchaseBloc і UpdatePurchaseBloc, а PurchasesBloc лише слухає потік змін і видаляє.
+@bullet Було: список завантажувався один раз. Стало: репозиторій віддає потік watchAll(), тому список оновлюється сам.
+@bullet Нове: фото чека (image_picker + Supabase Storage), профіль users/{uid} у Firestore, власне фото профілю, локальні нагадування.
+@bullet Нові пакети: cloud_firestore, supabase_flutter, image_picker, flutter_local_notifications, timezone; для тестів fake_cloud_firestore.
+@bullet Нові файли: firestore.rules, supabase/storage_policies.sql, lib/supabase_config.dart, папки blocs/create_purchase і blocs/update_purchase, репозиторії Firestore і Supabase, reminder_service.dart, reminder_sync.dart.
+# 3. Розбір завдань
+## Завдання 1–2. Таблиця вимог і причини нереалізованого
+**Що зроблено.** У звіті таблиця ФВ1–ФВ13 зі статусами. Усі 13 вимог реалізовано, тому завдання 2 (причини) пропущено, бо методичка дозволяє пропустити його, якщо все виконано.
+**Що сказати.** «Дві вимоги були відкладені в ЛР 5: нагадування і власне фото профілю. У цій роботі я їх закрив. Виключення на кшталт Cloud Functions чи серверних push у мене немає».
+**Контрольних питань тут немає.**
+**Що можуть попросити показати.** Вкладку «Гарантії» з перемикачем (ФВ11) і профіль з власним фото (ФВ12).
+## Завдання 3. Підключення Firestore, колекції й підколекції
+**Що зроблено.** У консолі Firebase створено базу Firestore у режимі production, розташування eur3. У застосунку додано пакет cloud_firestore, а Firebase.initializeApp() вже був з ЛР 4 (lib/main.dart, рядок 23). Структура: колекція users, документ users/{uid} з полями firstName, lastName, email, photoUrl, createdAt, lastLoginAt; підколекція users/{uid}/purchases з полями userId, name, store, amount, warrantyMonths, purchasedAt, warrantyEndsAt, notes, receiptUrl, receiptPath, createdAt, updatedAt.
+**Чому підколекція.** Покупки лежать усередині документа свого користувача, тому правила обмежують доступ простою перевіркою uid і не треба фільтрувати за userId у кожному запиті.
+**Об’єкти з ЛР 2.** User → users, Purchase → purchases, ReceiptPhoto → файл у сховищі, а посилання й шлях є полями покупки, Reminder → локальне сповіщення на пристрої, окремої колекції не має.
+**Контрольні питання.**
+@bullet **1. Чим відрізняються Realtime Database, Firestore і Data Connect.** RTDB – одне JSON-дерево, Firestore – колекції документів із типами, Data Connect – реляційна PostgreSQL із GraphQL. У нас Firestore.
+@bullet **2. Формат RTDB.** Єдине JSON-дерево, читання вузла тягне всі нащадки, тому дані роблять пласкими й дублюють.
+@bullet **3. Структури Firestore.** Колекції, документи, вкладені колекції. У нас users → purchases.
+@bullet **4–5. Коли RTDB, а коли Firestore.** RTDB для частих дрібних оновлень (присутність, курсори), Firestore для складних запитів, сортування, фільтрів і індексів.
+@bullet **6. Data Connect.** Керована реляційна база PostgreSQL, доречна для даних зі зв’язками й join. У нас дані прості.
+@bullet **8–10. Кроки підключення, де створюється база, як створити колекцію.** Консоль: Firestore Database → Create database; у проєкті: flutter pub add cloud_firestore; колекції в нас створює сам застосунок при першому записі.
+@bullet **11. Різні схеми в одній колекції.** Можуть, бо схеми немає. Тому в нас є модель Purchase, методи _toMap і _fromMap та валідація в правилах.
+@bullet **14. Ініціалізація.** FirebaseFirestore.instance; у нас передається в репозиторії в lib/main.dart, рядок 54.
+@bullet **17. Багаторегіональне розміщення.** Копії даних у кількох регіонах, вища доступність; наша база в eur3.
+**Що можуть попросити показати.** Консоль Firestore → Data: users → документ → purchases → документ покупки з полями. Також lib/core/repositories/firestore_purchase_repository.dart, рядки 20–22 (шлях колекції) і _toMap (поля).
+## Завдання 4. Правила доступу
+**Що зроблено.** Файл firestore.rules опубліковано у консолі (вкладка Rules). Функція isOwner (рядок 8) перевіряє, що request.auth.uid збігається з uid. Профіль users/{uid} (рядки 27–29): читати, створювати й змінювати може лише власник, видаляти не можна. Покупки (рядки 32–35): читати й видаляти власник, створювати й змінювати – власник і лише коли isValidPurchase (рядок 13) пропускає дані: userId збігається, назва 1–120 символів, магазин 1–80, ціна невід’ємна, гарантія ціле 0–120, дати timestamp, нотатки до 500. Усе інше заборонено (рядки 39–40).
+**Чому так.** Методичка просить правила на кшталт «створювати й редагувати можуть автори, а переглядати всі»; у нас дані особисті, тому і читати може лише власник, що суворіше.
+**Контрольні питання.**
+@bullet **7. Ризик Test mode.** Відкриває базу всім без автентифікації на 30 днів. У нас база одразу в production.
+@bullet **12. Правила для власних документів.** match /users/{uid} { allow read, write: if request.auth != null && request.auth.uid == uid; } У нас це isOwner.
+@bullet **13. Production mode.** Забороняє все, доки не напишеш правил.
+**Що можуть попросити показати.** Вкладку Rules у консолі й firestore.rules, рядки 8–24 і 27–40. Можуть спитати, що буде, якщо зайти під іншим акаунтом: отримає permission-denied.
+## Завдання 5. Пакет для Firestore, репозиторії, моделі
+**Що зроблено.** Додано пакет cloud_firestore. Модель Purchase отримала поля receiptUrl і receiptPath (lib/core/models/purchase.dart). Інтерфейс PurchaseRepository (purchase_repository.dart, рядки 5–17): loadAll(), watchAll() як Stream, add, update, delete. Реалізація FirestorePurchaseRepository: set і update із serverTimestamp, snapshots() для потоку (рядок 32), сортування за датою покупки. Метод _commit (рядок 56) чекає відповіді сервера не довше 6 секунд: у режимі без мережі запис Firestore завершується лише після підтвердження сервера, тому без таймауту кнопка «Зберегти» зависала б. Окремо FirestoreUserProfileRepository для users/{uid} (ensureProfile, updateName, updatePhoto). Для тестів є реалізації в пам’яті.
+**Чому інтерфейси.** BLoC знає лише PurchaseRepository, тому його можна перевіряти в тестах без Firebase, а сховище легко замінити.
+**Контрольні питання.**
+@bullet **15. add та doc(id).set.** add створює документ з автоматичним id, set записує під заданим id. У нас doc(id).set, бо id покупки використовується в назві файлу чека.
+@bullet **16. Усі документи колекції і що повертає get().** get() повертає QuerySnapshot зі списком docs; snapshots() дає потік. У нас loadAll() на get(), watchAll() на snapshots().
+**Що можуть попросити показати.** firestore_purchase_repository.dart повністю, особливо _toMap, _fromMap і _commit; purchase_repository.dart; можуть спитати, чому є і Future, і Stream (методичка прямо дозволяє: «можна використовувати Stream замість або разом із Future»).
+## Завдання 6. Репозиторії для списків із ЛР 5
+**Що зроблено.** У ЛР 5 списки брались із SharedPreferences, тепер з Firestore через той самий інтерфейс. PurchasesBloc отримує репозиторій через конструктор (purchases_bloc.dart). На подію PurchasesStarted (рядок 51) він скасовує попередню підписку й підписується на watchAll() (рядок 67). Кожен прихід даних перетворюється на внутрішню подію PurchasesReceived, яка оновлює стан. Тому головна, «Покупки», «Гарантії» й деталі оновлюються самі, а pull-to-refresh просто запускає PurchasesStarted ще раз. Репозиторій створюється для конкретного користувача в auth_gate.dart (рядок 152) через PurchaseRepositoryFactory, тому кожен працює лише зі своєю підколекцією.
+**Що можуть попросити показати.** purchases_bloc.dart, рядки 51–70 (підписка), purchases_screen.dart, рядок 67 (BlocBuilder зі списком), auth_gate.dart, рядки 150–165 (створення PurchasesBloc). Покажіть на емуляторі: додали покупку – вона з’явилась у списку й на головній без перезавантаження.
+**Контрольні питання.** Чітко сюди: 16 (get та snapshots). Також варто пов’язати з відповіддю про Stream з методички.
+## Завдання 7. Створення й редагування через BLoC
+**Що зроблено.** Два нові блоки в окремих папках.
+@bullet CreatePurchaseBloc (blocs/create_purchase). Подія CreatePurchaseSubmitted(purchase, receipt). Стани: CreatePurchaseInitialState, PurchaseCreatingState, PurchaseCreateErrorState(message), PurchaseCreateSuccessState(purchase). Логіка (create_purchase_bloc.dart, рядки 33–63): емітить «створюється», завантажує фото чека (рядок 40), потім записує покупку (рядок 50), емітить успіх; при помилці записує помилку і видаляє щойно завантажене фото (рядок 62), щоб не лишати сміття.
+@bullet UpdatePurchaseBloc (blocs/update_purchase). Подія UpdatePurchaseSubmitted(purchase, newReceipt, removeReceipt). Стани: PurchaseUpdatingState, PurchaseUpdateErrorState, PurchaseUpdateSuccessState. Спочатку вантажить нове фото, оновлює документ (рядок 52) і лише потім видаляє старий файл, а при помилці прибирає нове фото.
+@bullet Екран add_purchase_screen.dart. Кнопка «Зберегти» викликає _save() (рядок 153), яка надсилає відповідну подію (рядки 175 і 183). MultiBlocListener (рядок 53) реагує на стани: успіх – повідомлення й закриття екрана, помилка – повідомлення; кнопка під час завантаження блокується (isLoading).
+**Чому два блоки, а не один.** Методичка вимагає окремі Create…Bloc і Update…Bloc, і так кожен має лише свої стани.
+**Контрольні питання.** Прямих немає. Можуть спитати загальне: що таке подія, стан, чим BLoC відрізняється від Cubit (Cubit без подій, методи змінюють стан; BLoC приймає події).
+**Що можуть попросити показати.** create_purchase_bloc.dart і update_purchase_bloc.dart повністю, файли подій і станів, add_purchase_screen.dart, рядки 53–70 і 153–186. Також як поводиться застосунок при помилці мережі.
+## Завдання 8. Хмарне сховище файлів
+**Що зроблено.** Firebase Storage вимагає план Blaze із банківською карткою, тому обрано Supabase Storage (методичка дозволяє). У проєкті Supabase створено публічний bucket receipts (ліміт 5 МБ, типи jpeg і png). Політики з supabase/storage_policies.sql: «receipts upload» (insert), «receipts delete» (delete), «receipts select» (select), усі для ролі anon і лише в bucket receipts. Політика select потрібна, бо remove() спершу шукає файл. Ініціалізація у main.dart, рядок 39: Supabase.initialize(url, publishableKey). Інтерфейс StorageRepository (uploadReceipt, uploadAvatar, delete), реалізація SupabaseStorageRepository: шлях users/{uid}/receipts/{id}_{час}.jpg (рядок 20 і далі), upload (рядок 31), getPublicUrl (рядок 37), remove. Фото вибирає image_picker (камера або галерея, стиснення до 1600 пікселів, якість 80). Посилання й шлях зберігаються в документі покупки в Firestore. На деталях фото показується з мережі, по натисканню відкривається на весь екран.
+**Чому anon.** Користувачів автентифікує Firebase, а не Supabase, тому Supabase не знає користувача. Методичка дозволяє для навчання публічний bucket без автентифікації. У промисловому застосунку вхід у Supabase робили б через токен Firebase і політики за auth.uid().
+**Контрольні питання.**
+@bullet **18. Навіщо Firebase Storage і зв’язок з Authentication.** Сховище для великих файлів, правила бачать request.auth. У нас те саме, тільки Supabase.
+@bullet **19. Що таке bucket.** Контейнер верхнього рівня; у Firebase за замовчуванням <project-id>.firebasestorage.app; у нас bucket receipts.
+@bullet **20. Чому не в корінь bucket.** Немає власника, ризик перезапису, складні правила. У нас шлях users/{uid}/..., посилання через getPublicUrl.
+@bullet **21. Тимчасові правила і ризик.** Відкриті правила зручні в розробці, але в продакшні дозволяють будь-кому читати й видаляти файли. У нас anon обмежено bucket receipts.
+@bullet **22. Навіщо flutterfire configure після firebase_storage.** Оновлює firebase_options і storageBucket. У нас Supabase, тому не використовували.
+@bullet **23. path_provider.** documents, temporary, downloads. image_picker сам кладе знімок у тимчасову теку.
+@bullet **24. image_picker, file_picker, photo_manager.** Фото з камери чи галереї, довільні файли, власна медіатека. У нас image_picker.
+@bullet **29. Як поєднати Storage і Firestore.** Файл у сховищі, метадані (url, path) у документі. У нас саме так: receiptUrl і receiptPath у покупці; при видаленні покупки PurchasesBloc видаляє і документ, і файл.
+**Що можуть попросити показати.** Консоль Supabase: Storage → bucket receipts зі структурою users → uid → receipts → файл, і Policies із трьома політиками. Код: supabase_storage_repository.dart, storage_repository.dart, main.dart. Покажіть додавання покупки з фото і то, що URL з’явився в документі Firestore. Можуть спитати, чому не Firebase Storage (Blaze) і чому anon (див. вище).
+## Завдання 9. REST API
+**Що зроблено.** Пропущено: застосунок не інтегрується зі сторонніми сервісами, пакети http і dio не використовуються.
+**Контрольні питання.**
+@bullet **25. Кроки http.** flutter pub add http, імпорт, http.get(Uri.parse(url)), перевірка statusCode, jsonDecode(body).
+@bullet **26. Обмеження http.** Немає інтерсепторів, ретраїв, скасування, зручного multipart.
+@bullet **27. Переваги dio.** Interceptors, FormData, тайм-аути, DioException, CancelToken.
+@bullet **28. Токен у кожен запит dio.** Interceptor з onRequest, який додає заголовок Authorization: Bearer токен.
+**Що відповісти, якщо спитають, чому немає API.** «У ЛР 2 немає вимоги про сторонні сервіси, а методичка дозволяє пропустити завдання. Дані зберігаються у власних хмарних сервісах через їхні SDK».
+# 4. Додатково: що довів до кінця
+## Власне фото профілю (ФВ12)
+Кнопка з камерою на аватарі відкриває панель: зробити фото, вибрати з галереї або готовий аватар (avatar_picker_sheet.dart). Для знімка ProfileCubit.uploadPhoto (profile_cubit.dart, рядок 76) вантажить файл через StorageRepository.uploadAvatar за шляхом users/{uid}/avatar.jpg з upsert, потім записує посилання в профіль Authentication і в документ users/{uid}. Мітка ?v=час у посиланні не дає кешу показати старе фото. Якщо сховище недоступне, профіль не змінюється, показується помилка.
+## Нагадування (ФВ11)
+ReminderService (lib/core/services/reminder_service.dart): метод sync скасовує всі сповіщення (рядок 95) і планує по одному на покупку за 30 днів до кінця гарантії о 9:00 (reminderTime, рядок 67, і zonedSchedule). Використано неточні будильники, тому не потрібен дозвіл на точні. Синхронізації йдуть по черзі через _queue (рядок 81). Віджет ReminderSync (lib/features/main/reminder_sync.dart) слухає зміни списку покупок і перемикача «Нагадувати за 30 днів» і викликає sync; тап по сповіщенню відкриває деталі. У AndroidManifest додано POST_NOTIFICATIONS, RECEIVE_BOOT_COMPLETED і приймачі, а в build.gradle.kts – desugaring і compileSdk 37. Перевірено на емуляторі: у системі є будильник на 01.09.2028 о 9:00.
+# 5. Тести
+Усього 65 тестів, flutter test: FirestorePurchaseRepository на fake_cloud_firestore, PurchasesBloc, CreatePurchaseBloc і UpdatePurchaseBloc (успіх, помилка, видалення файлу при помилці), ProfileCubit.uploadPhoto, час нагадування, екрани. Запустіть **flutter test** на захисті, якщо попросять довести, що логіка працює без мережі.
+# 6. Можливі «каверзні» питання
+@bullet **Чому Firestore, а не Realtime Database?** Потрібні сортування, типізовані поля (дати) і правила з валідацією; дані структуровані як колекція документів.
+@bullet **Що буде без інтернету?** Firestore має офлайн-кеш: список читається з кешу, записи синхронізуються пізніше. Тому в _commit таймаут 6 секунд.
+@bullet **Чи безпечно, що bucket публічний?** Посилання не вгадати завдяки id покупки й часу в назві, але формально публічні. Для навчання допустимо; для продакшну звузити політики через auth.uid() і токен Firebase.
+@bullet **Чому userId дублюється в документі, якщо він уже в шляху?** Щоб правила могли перевірити data.userId == uid під час запису.
+@bullet **Чому два блоки замість одного?** Вимога методички та менше станів у кожному.
+@bullet **Як перевірили правила?** Вони опубліковані в консолі, а доступ під чужим uid відхиляється; також у правилах валідація типів і меж.
+@bullet **Де зберігаються ключі?** У lib/supabase_config.dart лише адреса й публічний (publishable) ключ, він призначений для вбудовування в застосунок. Секретних ключів у коді немає.

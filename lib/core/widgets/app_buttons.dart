@@ -3,17 +3,32 @@ import 'package:flutter/material.dart';
 import '../theme/app_colors.dart';
 
 /// Основна кнопка підтвердження дії (заливка базовим кольором, форма «пігулка»).
+/// Поки [isLoading] увімкнено, кнопка показує індикатор і не реагує на
+/// натискання, що блокує повторне надсилання форми.
 class PrimaryButton extends StatelessWidget {
+  static const double _indicatorSize = 20;
+
   final String label;
   final VoidCallback? onPressed;
+  final bool isLoading;
 
-  const PrimaryButton({super.key, required this.label, this.onPressed});
+  const PrimaryButton({
+    super.key,
+    required this.label,
+    this.onPressed,
+    this.isLoading = false,
+  });
 
   @override
   Widget build(BuildContext context) {
     return FilledButton(
-      onPressed: onPressed,
-      child: Text(label),
+      onPressed: isLoading ? null : onPressed,
+      child: isLoading
+          ? const SizedBox.square(
+              dimension: _indicatorSize,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : Text(label),
     );
   }
 }

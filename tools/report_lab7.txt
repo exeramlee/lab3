@@ -1,0 +1,118 @@
+@centerbold МІНІСТЕРСТВО ОСВІТИ І НАУКИ УКРАЇНИ
+@centerbold НАЦІОНАЛЬНИЙ УНІВЕРСИТЕТ «ЛЬВІВСЬКА ПОЛІТЕХНІКА»
+@blank
+@center Інститут комп’ютерних наук та інформаційних технологій
+@center Кафедра програмного забезпечення
+@blank
+@blank
+@blank
+@blank
+@centerbold ЗВІТ
+@blank
+@center до лабораторної роботи № 7
+@center з дисципліни «Кросплатформне програмування»
+@center на тему: «Налаштування середовищ та CI/CD для тестування та розгортання застосунку»
+@blank
+@blank
+@blank
+@right Лектор:
+@right ст. викл. каф. ПЗ
+@right Угриновський Б. В.
+@blank
+@right Виконав:
+@right студент гр. ПЗ-32
+@right Антончик Д.
+@blank
+@right Прийняв:
+@right асистент каф. ПЗ
+@right Паламарчук Д. Ю.
+@blank
+@blank
+@blank
+@blank
+@blank
+@center Львів – 2026
+@pagebreak
+Тема роботи: налаштування середовищ та CI/CD для тестування та розгортання застосунку.
+Мета роботи: ознайомитися із принципами налаштування середовищ виконання застосунків та навчитися налаштовувати CI/CD для тестування та розгортання застосунків.
+# ПОСТАНОВКА ЗАВДАННЯ
+1. Налаштувати дві конфігурації Flutter-застосунку «Гарантія»: dev (development) і prod (production) для однієї цільової платформи. Цільова платформа застосунку – Android, тому використано Flutter Flavors на основі Android Product Flavors. Конфігурації мають відрізнятися щонайменше одним параметром, запускатися командами Flutter без редагування коду, а їхні відмінності слід показати під час запуску.
+2. Налаштувати CI/CD для автоматичного збирання застосунку для Android: workflow у GitHub Actions, який отримує код, встановлює залежності, виконує flutter analyze та flutter test, збирає застосунок з однією із конфігурацій і доставляє збірку тестувальникам через Firebase App Distribution.
+# ОТРИМАНІ РЕЗУЛЬТАТИ
+## 1. Завдання 1. Конфігурації dev і prod
+Застосунок збирається під Android, тому конфігурації реалізовано двома механізмами, що працюють разом: платформний flavor (Gradle Product Flavors) і параметри застосунку, які передаються через --dart-define-from-file. Flavor визначає, як застосунок виглядає в системі (назва під іконкою, суфікс версії), а параметри середовища визначають його поведінку (назва середовища, логування). Вибір flavor сам по собі не підміняє параметри в Dart-коді, тому обидва прапорці передаються однією командою.
+Таблиця нижче показує, чим відрізняються конфігурації.
+@th Параметр | dev | prod
+@tr Gradle flavor | dev | prod
+@tr Назва під іконкою (manifestPlaceholders) | Гарантія DEV | Гарантія
+@tr versionName | 1.0.0-dev (versionNameSuffix) | 1.0.0
+@tr APP_ENV | development | production
+@tr ENABLE_LOGGING | true | false
+@tr Банер «DEV» у куті екрана | є | немає
+@tr Рядок «Середовище» у профілі | DEV · development · логування: увімкнено | PROD · production · логування: вимкнено
+У завданні допускається спільний Firebase-проєкт, тому applicationId в обох конфігураціях однаковий (com.antonchyk.lab4) і обидві збірки працюють з тим самим google-services.json. Суфікс applicationId не додавався: для нього довелося б реєструвати в Firebase окремий Android-застосунок, а методичні вказівки вважають це необов’язковим. Наслідок: dev і prod не можна встановити на один пристрій одночасно, друга збірка замінює першу.
+## 1.1. Flavors у Gradle
+У файлі android/app/build.gradle.kts оголошено вимір environment і два flavor. Назву застосунку підставляє manifestPlaceholders, тому в AndroidManifest.xml атрибут android:label має значення ${appName} замість жорстко записаного рядка. Використати resValue не вдалося: Android Gradle Plugin 9 вимикає власні значення ресурсів, поки не ввімкнено buildFeatures.resValues, а manifestPlaceholders працює без додаткових налаштувань.
+Лістинг 1. Фрагмент android/app/build.gradle.kts
+@code android/app/build.gradle.kts 35 49
+Лістинг 2. Фрагмент android/app/src/main/AndroidManifest.xml
+@code android/app/src/main/AndroidManifest.xml 5 8
+## 1.2. Конфігураційні файли та клас AppConfig
+Параметри середовища лежать у двох JSON-файлах каталогу config. Вони не є секретами: все, що потрапляє в клієнтську збірку, можна витягти з неї, тому ключі з привілейованим доступом сюди не додаються.
+Лістинг 3. Файл config/dev.json
+@code config/dev.json
+Лістинг 4. Файл config/prod.json
+@code config/prod.json
+Значення читає клас AppConfig через String.fromEnvironment і bool.fromEnvironment. Для кожного параметра задано значення за замовчуванням (production, логування вимкнено), тому тести й звичайний flutter run без прапорців теж працюють.
+Лістинг 5. Файл lib/core/config/app_config.dart
+@code lib/core/config/app_config.dart
+## 1.3. Використання конфігурації в коді
+Конфігурація підключена у трьох місцях, редагувати код для зміни середовища не потрібно.
+@bullet lib/app.dart: назва застосунку береться з AppConfig.appName, а для dev-збірки MaterialApp обгортає екрани банером «DEV» (builder);
+@bullet lib/main.dart: на старті у консоль виводиться рядок із середовищем, якщо ввімкнено логування (AppConfig.log);
+@bullet lib/features/profile/profile_screen.dart: у профілі додано рядок «Середовище» з поточною конфігурацією.
+Лістинг 6. Фрагмент lib/app.dart
+@code lib/app.dart 84 94
+Лістинг 7. Фрагмент lib/features/profile/profile_screen.dart
+@code lib/features/profile/profile_screen.dart 133 150
+## 1.4. Команди запуску й збирання
+Запуск на емуляторі чи пристрої:
+@code tools/lab7_commands.txt
+## 1.5. Перевірка роботи
+Обидві конфігурації зібрано й встановлено на емулятор Pixel 6 з однієї кодової бази. Утиліта aapt підтвердила параметри dev-збірки: назва застосунку «Гарантія DEV», версія 1.0.0-dev.
+@code tools/lab7_aapt.txt
+Нижче наведено dev-збірку: банер «DEV» над інтерфейсом і в профілі рядок «DEV · development · логування: увімкнено».
+@img screenshots/13_dev_home.png 6
+@caption Рис. 1. Головний екран dev-збірки з банером «DEV»
+@img screenshots/14_dev_profile.png 6
+@caption Рис. 2. Профіль dev-збірки: середовище DEV, логування увімкнено
+Prod-збірка зібрана тим самим кодом, але без банера, а в профілі показано PROD, production і вимкнене логування.
+@img screenshots/16_prod_profile.png 6
+@caption Рис. 3. Профіль prod-збірки: середовище PROD, логування вимкнено
+## 1.6. Автоматичний тест
+Для конфігурації за замовчуванням написано тест test/app_config_test.dart: без --dart-define застосунок має працювати в режимі production.
+Лістинг 8. Файл test/app_config_test.dart
+@code test/app_config_test.dart
+## 2. Завдання 2. CI/CD у GitHub Actions
+Для автоматизації вибрано GitHub Actions: workflow описано в одному YAML-файлі репозиторію, окремих сервісів не потрібно. Файл розміщено в .github/workflows/ci.yml. Цільова платформа та сама, що й у завданні 1, – Android, тому збірку (APK) доставляє тестувальникам Firebase App Distribution.
+Workflow складається з двох завдань (jobs).
+@bullet build – перевірки та збирання: checkout коду, Java 17, Flutter SDK 3.47.4, flutter pub get, flutter analyze, flutter test, flutter build apk --release --flavor <flavor> --dart-define-from-file=config/<flavor>.json, збереження APK як артефакту (actions/upload-artifact);
+@bullet distribute – доставка: завантажує артефакт і через дію Firebase-Distribution-Github-Action передає його групі тестувальників у Firebase App Distribution. Виконується лише після успішного build (needs: build), після push у гілку develop, створення тега чи ручного запуску.
+Тригери (on): push у main і develop, тег виду v*.*.*, pull request і ручний запуск (workflow_dispatch) з вибором конфігурації. Конфігурація визначається автоматично: тег – prod, ручний запуск – вибраний варіант, усе інше – dev. Тому код не редагується: однакове ім’я flavor і файл config/<flavor>.json підставляються в команду збирання.
+Лістинг 9. Файл .github/workflows/ci.yml
+@code .github/workflows/ci.yml
+## 2.1. Секрети
+Облікові дані для доставки не зберігаються в репозиторії. У налаштуваннях репозиторію (Settings → Secrets and variables → Actions) створено два секрети, які workflow читає через ${{ secrets.* }}.
+@th Секрет | Призначення
+@tr FIREBASE_APP_ID | Ідентифікатор Android-застосунку у Firebase (Project settings → Your apps), вигляд 1:123…:android:abc…
+@tr FIREBASE_SERVICE_ACCOUNT | Вміст JSON-ключа сервісного облікового запису з роллю Firebase App Distribution Admin
+Для доставки в консолі Firebase (App Distribution) потрібно один раз натиснути «Get started» і створити групу тестувальників з ідентифікатором testers, який вказано в workflow.
+## 2.2. Основні етапи виконання
+Перед публікацією ті самі команди виконано локально: статичний аналіз і тести проходять, а збірка для обох flavor завершується успішно.
+@code tools/lab7_checks.txt
+Під час запуску в GitHub Actions у вкладці Actions відображаються кроки build: отримання коду, встановлення Java та Flutter, залежності, аналіз, тести, збирання APK та збереження артефакту. Готовий APK доступний у розділі Artifacts запуску, а завдання distribute публікує його в Firebase App Distribution.
+# ВИСНОВКИ
+Під час виконання лабораторної роботи № 7 застосунок «Гарантія» отримав дві конфігурації середовища, а його збирання й доставка тестувальникам автоматизовані.
+Dev і prod налаштовано як Android Product Flavors у поєднанні з --dart-define-from-file. Flavor задає назву застосунку й суфікс версії, а файли config/dev.json і config/prod.json задають поведінку (середовище та логування) без зміни коду. Різницю видно під час запуску: банер «DEV», назва «Гарантія DEV» і рядок «Середовище» в профілі. Обидва середовища використовують один Firebase-проєкт і однаковий applicationId, тому їх не можна встановити поруч.
+Workflow у GitHub Actions виконує checkout, встановлення залежностей, flutter analyze, flutter test і збирає APK з потрібною конфігурацією. Артефакт зберігається в Actions, а доставка через Firebase App Distribution виконується окремим завданням після успішних перевірок. Секрети зберігаються у GitHub Secrets і в код не потрапляють.
+Отже, перемикання між dev і prod та випуск тестової збірки відбуваються командою або подією в репозиторії, без ручного редагування програмного коду.

@@ -1,0 +1,2 @@
+package: name='com.antonchyk.lab4' versionCode='1' versionName='1.0.0-dev'
+application-label:'Гарантія DEV'

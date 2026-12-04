@@ -1,0 +1,44 @@
+rules_version = '2';
+
+
+// кожен користувач бачить і змінює лише власні дані 
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+// + isOwner: користувач може читати й писати тільки там, де uid у шляху збігається з його request.auth.uid
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    // + isValidPurchase: валідація на сервері. Правила перевіряють типи полів і межі значень, навіть якщо хтось обійде застосунок
+    function isValidPurchase(uid) {
+      let data = request.resource.data;
+      return data.userId == uid
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 120
+        && data.store is string && data.store.size() > 0 && data.store.size() <= 80
+        && data.amount is number && data.amount >= 0
+        && data.warrantyMonths is int
+        && data.warrantyMonths >= 0 && data.warrantyMonths <= 120
+        && data.purchasedAt is timestamp
+        && data.warrantyEndsAt is timestamp
+        && data.notes is string && data.notes.size() <= 500;
+    }
+
+    // + users/{uid}: власник може читати, створювати й оновлювати свій документ. Видалення заборонене (delete: if false)
+    match /users/{uid} {
+      allow read, create, update: if isOwner(uid);
+      allow delete: if false;
+
+      // + purchases: читати й видаляти може власник, а створювати й оновлювати — власник з валідними даними
+      match /purchases/{purchaseId} {
+        allow read, delete: if isOwner(uid);
+        allow create, update: if isOwner(uid) && isValidPurchase(uid);
+      }
+    }
+
+    // + усе, що явно не дозволено, заборонено. Чужий акаунт отримає permission-denied
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
