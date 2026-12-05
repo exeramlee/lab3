@@ -1,22 +1,28 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../blocs/purchases/purchases_bloc.dart';
 import '../../core/models/purchase.dart';
+import '../../core/navigation/app_routes.dart';
+import '../../core/navigation/push_screen.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/widgets/widgets.dart';
 import 'add_purchase_screen.dart';
 
 /// Деталі покупки з фото чека (ФВ-7) і діалогом видалення (ФВ-9).
+/// Приймає лише id: актуальну покупку екран бере зі стану PurchasesBloc,
+/// тому після редагування дані на ньому оновлюються самі.
 class PurchaseDetailsScreen extends StatelessWidget {
-  final Purchase purchase;
+  final String purchaseId;
 
-  const PurchaseDetailsScreen({super.key, required this.purchase});
+  const PurchaseDetailsScreen({super.key, required this.purchaseId});
 
-  void _openEdit(BuildContext context) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (context) => AddPurchaseScreen(purchase: purchase),
-      ),
+  void _openEdit(BuildContext context, Purchase purchase) {
+    pushScreen<void>(
+      context,
+      name: AppRoutes.addPurchase,
+      builder: (context) => AddPurchaseScreen(purchase: purchase),
     );
   }
 
@@ -42,12 +48,27 @@ class PurchaseDetailsScreen extends StatelessWidget {
     );
 
     if (confirmed == true && context.mounted) {
+      context.read<PurchasesBloc>().add(PurchaseDeleted(purchaseId));
+      ScaffoldMessenger.of(context).showMessage('Покупку видалено');
       Navigator.of(context).pop();
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    return BlocBuilder<PurchasesBloc, PurchasesState>(
+      builder: (context, state) {
+        final purchase = state.byId(purchaseId);
+        // Покупку щойно видалено: екран закривається.
+        if (purchase == null) {
+          return const Scaffold();
+        }
+        return _buildDetails(context, purchase);
+      },
+    );
+  }
+
+  Widget _buildDetails(BuildContext context, Purchase purchase) {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Покупка'),
@@ -56,7 +77,7 @@ class PurchaseDetailsScreen extends StatelessWidget {
             tooltip: 'Редагувати',
             color: AppColors.onSurfaceVariant,
             icon: const Icon(Icons.edit),
-            onPressed: () => _openEdit(context),
+            onPressed: () => _openEdit(context, purchase),
           ),
           IconButton(
             tooltip: 'Видалити',
@@ -76,7 +97,7 @@ class PurchaseDetailsScreen extends StatelessWidget {
             AppSpacing.large,
           ),
           children: [
-            _ReceiptPlaceholder(onTap: () {}),
+            _ReceiptView(purchase: purchase),
             const SizedBox(height: AppSpacing.medium),
             Text(
               purchase.name,
@@ -110,37 +131,73 @@ class PurchaseDetailsScreen extends StatelessWidget {
   }
 }
 
-class _ReceiptPlaceholder extends StatelessWidget {
-  final VoidCallback onTap;
+/// Фото чека (ФВ-10): завантажується з Supabase Storage за посиланням,
+/// натискання відкриває його на весь екран. Без фото – заглушка.
+class _ReceiptView extends StatelessWidget {
+  final Purchase purchase;
 
-  const _ReceiptPlaceholder({required this.onTap});
+  const _ReceiptView({required this.purchase});
+
+  void _openFullScreen(BuildContext context, String url) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          backgroundColor: Colors.black,
+          appBar: AppBar(
+            backgroundColor: Colors.black,
+            foregroundColor: Colors.white,
+            title: const Text('Фото чека'),
+          ),
+          // InteractiveViewer дозволяє збільшувати чек двома пальцями.
+          body: Center(child: InteractiveViewer(child: Image.network(url))),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
+    final url = purchase.receiptUrl;
     return Material(
       color: AppColors.surfaceContainerHighest,
       borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: onTap,
-        child: const SizedBox(
+        onTap: url == null ? null : () => _openFullScreen(context, url),
+        child: SizedBox(
           height: 200,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.image, size: 40, color: AppColors.onSurfaceVariant),
-              SizedBox(height: AppSpacing.small),
-              Text(
-                'Фото чека',
-                style: TextStyle(
-                  fontSize: 14,
-                  color: AppColors.onSurfaceVariant,
+          child: url == null
+              ? const _ReceiptPlaceholder()
+              : Image.network(
+                  url,
+                  fit: BoxFit.cover,
+                  loadingBuilder: (context, child, progress) => progress == null
+                      ? child
+                      : const Center(child: CircularProgressIndicator()),
+                  errorBuilder: (context, error, stackTrace) =>
+                      const _ReceiptPlaceholder(),
                 ),
-              ),
-            ],
-          ),
         ),
       ),
+    );
+  }
+}
+
+class _ReceiptPlaceholder extends StatelessWidget {
+  const _ReceiptPlaceholder();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Icon(Icons.image, size: 40, color: AppColors.onSurfaceVariant),
+        SizedBox(height: AppSpacing.small),
+        Text(
+          'Фото чека відсутнє',
+          style: TextStyle(fontSize: 14, color: AppColors.onSurfaceVariant),
+        ),
+      ],
     );
   }
 }

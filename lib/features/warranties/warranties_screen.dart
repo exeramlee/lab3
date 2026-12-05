@@ -1,28 +1,26 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../core/data/mock_data.dart';
+import '../../blocs/purchases/purchases_bloc.dart';
+import '../../blocs/settings/settings_cubit.dart';
 import '../../core/models/purchase.dart';
+import '../../core/navigation/app_routes.dart';
+import '../../core/navigation/push_screen.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import '../../core/widgets/widgets.dart';
 import '../purchases/purchase_details_screen.dart';
 
-/// Гарантії та нагадування (ФВ-11).
-class WarrantiesScreen extends StatefulWidget {
+/// Гарантії та нагадування (ФВ-11). Перемикач нагадувань зберігається
+/// в SharedPreferences через SettingsCubit.
+class WarrantiesScreen extends StatelessWidget {
   const WarrantiesScreen({super.key});
 
-  @override
-  State<WarrantiesScreen> createState() => _WarrantiesScreenState();
-}
-
-class _WarrantiesScreenState extends State<WarrantiesScreen> {
-  bool _remindersEnabled = true;
-
-  void _openDetails(Purchase purchase) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (context) => PurchaseDetailsScreen(purchase: purchase),
-      ),
+  void _openDetails(BuildContext context, Purchase purchase) {
+    pushScreen<void>(
+      context,
+      name: AppRoutes.purchaseDetails,
+      builder: (context) => PurchaseDetailsScreen(purchaseId: purchase.id),
     );
   }
 
@@ -49,24 +47,35 @@ class _WarrantiesScreenState extends State<WarrantiesScreen> {
                     style: TextStyle(fontSize: 16, color: AppColors.onSurface),
                   ),
                 ),
-                Switch(
-                  value: _remindersEnabled,
-                  onChanged: (value) =>
-                      setState(() => _remindersEnabled = value),
+                BlocBuilder<SettingsCubit, SettingsState>(
+                  buildWhen: (previous, current) =>
+                      previous.remindersEnabled != current.remindersEnabled,
+                  builder: (context, settings) => Switch(
+                    value: settings.remindersEnabled,
+                    onChanged: context
+                        .read<SettingsCubit>()
+                        .setRemindersEnabled,
+                  ),
                 ),
               ],
             ),
           ),
-          for (final purchase in MockData.warranties)
-            PurchaseListTile(
-              title: purchase.name,
-              subtitle: purchase.status == WarrantyStatus.expired
-                  ? 'Закінчилась ${purchase.warrantyUntil}'
-                  : 'До ${purchase.warrantyUntil}',
-              trailing: purchase.remaining,
-              trailingColor: purchase.status.color,
-              onTap: () => _openDetails(purchase),
+          BlocBuilder<PurchasesBloc, PurchasesState>(
+            builder: (context, state) => Column(
+              children: [
+                for (final purchase in state.byWarrantyEnd)
+                  PurchaseListTile(
+                    title: purchase.name,
+                    subtitle: purchase.status == WarrantyStatus.expired
+                        ? 'Закінчилась ${purchase.warrantyUntil}'
+                        : 'До ${purchase.warrantyUntil}',
+                    trailing: purchase.remaining,
+                    trailingColor: purchase.status.color,
+                    onTap: () => _openDetails(context, purchase),
+                  ),
+              ],
             ),
+          ),
         ],
       ),
     );

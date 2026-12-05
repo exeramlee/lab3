@@ -1,0 +1,12 @@
+> flutter analyze
+Analyzing lab6...
+No issues found!
+
+> flutter test
+00:08 +66: All tests passed!
+
+> flutter build apk --release --flavor dev --dart-define-from-file=config/dev.json
+√ Built build\app\outputs\flutter-apk\app-dev-release.apk (56.7MB)
+
+> flutter build apk --release --flavor prod --dart-define-from-file=config/prod.json
+√ Built build\app\outputs\flutter-apk\app-prod-release.apk (56.6MB)

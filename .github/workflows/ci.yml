@@ -1,0 +1,90 @@
+name: CI/CD
+
+# push у develop  -> збирання dev і доставка тестувальникам (Firebase App Distribution)
+# тег v*.*.*      -> збирання prod
+# pull request    -> лише перевірки й dev-збірка
+on:
+  push:
+    branches: [main, develop]
+    tags: ['v*.*.*']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      flavor:
+        description: 'Конфігурація збірки'
+        type: choice
+        options: [dev, prod]
+        default: dev
+
+env:
+  FLUTTER_VERSION: '3.47.4'
+
+jobs:
+  build:
+    name: Перевірки та збірка (${{ github.ref_type == 'tag' && 'prod' || inputs.flavor || 'dev' }})
+    runs-on: ubuntu-latest
+    env:
+      # Тег v*.*.* -> prod; ручний запуск -> вибрана конфігурація; інакше dev.
+      FLAVOR: ${{ github.ref_type == 'tag' && 'prod' || inputs.flavor || 'dev' }}
+    steps:
+      - name: Отримання коду
+        uses: actions/checkout@v4
+
+      - name: Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Flutter SDK
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Залежності
+        run: flutter pub get
+
+      - name: Статичний аналіз
+        run: flutter analyze
+
+      - name: Тести
+        run: flutter test
+
+      - name: Збірка APK (${{ env.FLAVOR }})
+        # Конфігурація береться з flavor і config/<flavor>.json, код не редагується.
+        run: >
+          flutter build apk --release
+          --flavor ${{ env.FLAVOR }}
+          --dart-define-from-file=config/${{ env.FLAVOR }}.json
+
+      - name: Збереження артефакту
+        uses: actions/upload-artifact@v4
+        with:
+          name: warranty-${{ env.FLAVOR }}-apk
+          path: build/app/outputs/flutter-apk/app-${{ env.FLAVOR }}-release.apk
+          if-no-files-found: error
+
+  distribute:
+    name: Доставка через Firebase App Distribution
+    needs: build
+    # Лише після push у develop або ручного запуску; секрети задаються в Settings -> Secrets.
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref_type == 'tag'))
+    runs-on: ubuntu-latest
+    env:
+      FLAVOR: ${{ github.ref_type == 'tag' && 'prod' || inputs.flavor || 'dev' }}
+    steps:
+      - name: Завантаження артефакту
+        uses: actions/download-artifact@v4
+        with:
+          name: warranty-${{ env.FLAVOR }}-apk
+
+      - name: Firebase App Distribution
+        uses: wzieba/Firebase-Distribution-Github-Action@v1
+        with:
+          appId: ${{ secrets.FIREBASE_APP_ID }}
+          serviceCredentialsFileContent: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          groups: testers
+          file: app-${{ env.FLAVOR }}-release.apk
+          releaseNotes: "${{ env.FLAVOR }} · ${{ github.ref_name }} · ${{ github.sha }}"
